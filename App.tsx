@@ -1,242 +1,55 @@
 // @ts-nocheck
-import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Pressable, ScrollView, Modal, StyleSheet, SafeAreaView, AppState } from 'react-native';
+import React, {useEffect,useState,useRef} from 'react';
+import {View,Text,ScrollView,Pressable,TextInput,StyleSheet,Alert,StatusBar,KeyboardAvoidingView,Platform,Share} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Notifications from 'expo-notifications';
+import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 
-const QS = [
-  'Do I have a clear picture of where I want to be in five years?', 'Am I becoming the person I want to be?', 'Would my future self be proud of today?',
-  'Am I starting the things I would regret never starting?', 'Am I building something that will matter in ten years?', 'Does my daily routine match my biggest dream?',
-  'Do I know exactly what I am working toward?', 'Did I move my main goal forward today?', 'Is my biggest goal still the right one for me?',
-  'Do I have a clear plan for the next month?', 'Am I working on what matters most, not just what is easy?', 'Do I know why my goal matters to me?',
-  'Am I building habits that will carry me for years?', 'Am I choosing discipline over comfort today?', 'Will small daily effort add up to something big?',
-  'Am I keeping the promises I make to myself?', 'Am I learning something that will make me more valuable in five years?',
-  'Have I pushed myself outside my comfort zone lately?', 'Do I know what I want my life to look like in ten years?', 'Do I know what I want to be known for?',
-  'Will the choices I make today matter in ten years?', 'Am I taking care of my health for the long run?',
-];
-const YES = ['Good. Keep that energy.', 'That is the lock-in mindset.', 'Your future self noticed.', 'Stay with it.', 'Respect. Keep going.', 'Now back it up with action.'];
-const NO = ['Be honest. What would locking in look like right now?', 'Okay. What is one small fix?', 'Is that who you want to be today?', 'Your reset starts now.', 'Name one thing you will do instead.', 'A small step now beats a big plan later.'];
-const KEY = 'lockin-v1';
-const DEF = { name: '', goals: [], main: '', log: [], times: [{ h: 21, m: 0 }], nudge: 0, custom: [] };
-const C = { bg: '#0B0A2A', card: '#17153F', ink: '#F3F1FF', mute: '#A7A4C9', a: '#6C4DFF', b: '#E4388A' };
-
-const dk = (d = new Date()) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-const fmt = (h, m) => `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-function streak(log) {
-  const s = new Set(log); let n = 0; const d = new Date();
-  if (!s.has(dk(d))) d.setDate(d.getDate() - 1);
-  while (s.has(dk(d))) { n++; d.setDate(d.getDate() - 1); }
-  return n;
+const KEY='lockin-native-v1';
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const initial={name:'',goals:[],main:null,log:[],points:0,freezes:2,frozen:[],lastFreezeMonth:'',questions:['What is your main goal right now?','What is one thing you can do today to get closer to it?','Is scrolling helping you reach that goal?'],theme:'dark',checkin:'20:00'};
+const tiers=[[0,'Starter','🌱'],[100,'Focused','🎯'],[300,'Committed','🔥'],[700,'Achiever','🏆'],[1500,'Champion','💎'],[3000,'Legend','👑']];
+const streak=(days)=>{const a=new Set(days);let d=new Date();if(!a.has(today()))d.setDate(d.getDate()-1);let n=0;while(a.has(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`)){n++;d.setDate(d.getDate()-1)}return n};
+const colors={dark:{bg:'#0c091b',card:'#211936',text:'#faf7ff',muted:'#b5a9d1',accent:'#943cf2',soft:'#4b286e',border:'#46315e'},light:{bg:'#f7f4ff',card:'#ffffff',text:'#211535',muted:'#6d6180',accent:'#8334e5',soft:'#e8d8ff',border:'#e0d3f2'}};
+export default function App(){
+ const [data,setData]=useState(initial),[ready,setReady]=useState(false),[tab,setTab]=useState('Today'),[now,setNow]=useState(Date.now()),[end,setEnd]=useState(0),[gate,setGate]=useState(-1),[answers,setAnswers]=useState([]),[goalTitle,setGoalTitle]=useState(''),[goalWhy,setGoalWhy]=useState(''),[stepDraft,setStepDraft]=useState({}),[selected,setSelected]=useState(null),[custom,setCustom]=useState('45'),[customUnit,setCustomUnit]=useState('min'),[questionDraft,setQuestionDraft]=useState('');
+ const C=colors[data.theme]||colors.dark;
+ useEffect(()=>{(async()=>{try{const x=await AsyncStorage.getItem(KEY);if(x)setData({...initial,...JSON.parse(x)})}catch(e){}setReady(true)})();},[]);
+ useEffect(()=>{if(ready)AsyncStorage.setItem(KEY,JSON.stringify(data)).catch(()=>{})},[data,ready]);
+ useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),500);return()=>clearInterval(id)},[]);
+ useEffect(()=>{if(end&&now>=end){setEnd(0);setGate(0);setAnswers([])}},[end,now]);
+ const patch=(p)=>setData(d=>({...d,...p}));
+ const goal=data.goals.find(g=>g.id===data.main)||data.goals[0];
+ const completedToday=data.log.filter(d=>d===today()).length;
+ const allDays=[...data.log,...(data.frozen||[])];
+ const rank=tiers.reduce((acc,t,i)=>data.points>=t[0]?i:acc,0),next=tiers[rank+1];
+ const start=(mins)=>{setEnd(Date.now()+mins*60000);setTab('Today')};
+ const finishGate=()=>{const log=[...data.log,today()];patch({log,points:data.points+(completedToday<3?10:0)});setGate(-1);setAnswers([])};
+ const addGoal=()=>{if(!goalTitle.trim())return Alert.alert('Add a goal','Enter a goal title first.');if(data.goals.length>=5)return Alert.alert('Goal limit','This beta supports up to 5 goals.');const g={id:String(Date.now()),title:goalTitle.trim(),why:goalWhy.trim(),steps:[],done:false};patch({goals:[...data.goals,g],main:data.main||g.id});setGoalTitle('');setGoalWhy('')};
+ const updateGoal=(id,fn)=>patch({goals:data.goals.map(g=>g.id===id?fn(g):g)});
+ const addStep=(g)=>{const t=(stepDraft[g.id]||'').trim();if(!t)return;updateGoal(g.id,x=>({...x,steps:[...x.steps,{id:String(Date.now()),t,done:false}]}));setStepDraft(d=>({...d,[g.id]:''}))};
+ const toggleStep=(g,s)=>{const add=!s.done;updateGoal(g.id,x=>({...x,steps:x.steps.map(v=>v.id===s.id?{...v,done:add}:v)}));patch({points:Math.max(0,data.points+(add?5:-5))})};
+ const finishGoal=(g)=>{updateGoal(g.id,x=>({...x,done:!x.done}));patch({points:Math.max(0,data.points+(g.done?-50:50))})};
+ const Button=({children,onPress,variant='primary',style={}})=><Pressable onPress={onPress} style={[styles.button,{backgroundColor:variant==='primary'?C.accent:variant==='soft'?C.soft:C.card,borderColor:C.border},style]}><Text style={{color:variant==='outline'?C.text:'#fff',fontWeight:'800',textAlign:'center'}}>{children}</Text></Pressable>;
+ const Card=({children,style={}})=><View style={[styles.card,{backgroundColor:C.card,borderColor:C.border},style]}>{children}</View>;
+ const H=({children})=><Text style={[styles.heading,{color:C.text}]}>{children}</Text>;
+ const P=({children,style={}})=><Text style={[styles.body,{color:C.muted},style]}>{children}</Text>;
+ const Input=({value,onChangeText,placeholder,multiline=false,style={}})=><TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={C.muted} multiline={multiline} style={[styles.input,{backgroundColor:C.bg,color:C.text,borderColor:C.border},style]}/>;
+ const greet=()=>{const h=new Date().getHours();return `${h<12?'Good morning':h<17?'Good afternoon':'Good evening'}${data.name?', '+data.name:''}.`};
+ if(!ready)return <View style={{flex:1,backgroundColor:C.bg}}/>;
+ return <SafeAreaProvider><SafeAreaView style={{flex:1,backgroundColor:C.bg}}><StatusBar barStyle={data.theme==='dark'?'light-content':'dark-content'}/>
+ <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined} keyboardVerticalOffset={0}>
+ <View style={styles.header}><Text style={{color:C.text,fontWeight:'900',fontSize:19}}>🌌  Lock In</Text><Pressable onPress={()=>patch({theme:data.theme==='dark'?'light':'dark'})}><Text style={{color:C.text,fontSize:23}}>{data.theme==='dark'?'☾':'☀'}</Text></Pressable></View>
+ <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:18,paddingBottom:28}}>
+ {tab==='Today'&&<><H>{greet()}</H><P>{new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</P>
+ <Card style={{backgroundColor:C.accent,marginTop:16,borderWidth:0}}><Text style={styles.whiteTitle}>⏱ Scroll timer</Text><Text style={styles.whiteBody}>Start a timer, put your phone down and stop scrolling. When time is up, answer three questions before going back.</Text><Text style={[styles.whiteBody,{fontWeight:'800',marginTop:14}]}>Goal: {goal?.title||'Set your first goal'}</Text><View style={styles.timerCircle}><Text style={{color:'#fff',fontSize:32,fontWeight:'900'}}>{end?`${Math.floor(Math.max(0,end-now)/60000)}:${String(Math.floor(Math.max(0,end-now)/1000)%60).padStart(2,'0')}`:'--:--'}</Text><Text style={{color:'#fff'}}> {end?'Time remaining':'pick a time'}</Text></View><View style={styles.row}>{[10,20,30,60].map(m=><Button key={m} variant="soft" style={{flex:1,paddingHorizontal:2}} onPress={()=>start(m)}>{m===60?'1 hr':`${m} min`}</Button>)}</View><View style={[styles.row,{marginTop:9}]}><Input value={custom} onChangeText={setCustom} placeholder="45" style={{flex:1,backgroundColor:'#ffffff22',color:'#fff',borderColor:'#ffffff44'}}/><Button variant="soft" onPress={()=>setCustomUnit(customUnit==='min'?'hr':'min')}>{customUnit}</Button><Button variant="soft" onPress={()=>start(Math.max(1,Math.min(1440,Number(custom)||1))*(customUnit==='hr'?60:1))}>Start</Button></View><Button variant="soft" style={{marginTop:10}} onPress={()=>{setEnd(0);setGate(0);setAnswers([])}}>Test lock-in now</Button>{!!end&&<Button variant="soft" style={{marginTop:8}} onPress={()=>setEnd(0)}>Cancel timer</Button>}</Card>
+ <View style={styles.row}>{[[streak(allDays),'Day streak'],[completedToday,'Today'],[data.log.length,'All time']].map(([v,l])=><Card key={l} style={{flex:1,alignItems:'center',padding:12}}><Text style={{color:C.text,fontWeight:'900',fontSize:26}}>{v}</Text><P style={{fontSize:12,textAlign:'center'}}>{l}</P></Card>)}</View><Card><Text style={[styles.whiteTitle,{color:C.text}]}>🎯 Main goal</Text><Text style={{color:C.text,fontWeight:'700',fontSize:19,marginVertical:8}}>{goal?.title||'Add a goal to get started'}</Text><P>{goal?.why||'Your reason to stay focused will appear here.'}</P><Button style={{marginTop:12}} onPress={()=>setTab('Goals')}>Open goals</Button></Card></>}
+ {tab==='Goals'&&<><H>🎯 Your goals</H><P>Break big goals into smaller steps.</P><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Create a goal</Text><Input value={goalTitle} onChangeText={setGoalTitle} placeholder="What do you want to achieve?"/><Input value={goalWhy} onChangeText={setGoalWhy} placeholder="Why does this matter?" multiline/><Button onPress={addGoal}>Add goal</Button></Card>{data.goals.map(g=><Card key={g.id}><Pressable onPress={()=>setSelected(selected===g.id?null:g.id)}><Text style={[styles.whiteTitle,{color:C.text}]}>{g.id===data.main?'⭐ ':''}{g.title} {g.done?'✓':''}</Text><P>{g.why}</P><P>{g.steps.filter(s=>s.done).length}/{g.steps.length} steps complete · Tap to {selected===g.id?'close':'expand'}</P></Pressable>{selected===g.id&&<><Button variant="soft" style={{marginTop:10}} onPress={()=>patch({main:g.id})}>Make main goal</Button>{g.steps.map(s=><Pressable key={s.id} onPress={()=>toggleStep(g,s)} style={{paddingVertical:11}}><Text style={{color:C.text,fontSize:16}}>{s.done?'☑':'☐'}  {s.t}</Text></Pressable>)}<View style={styles.row}><Input value={stepDraft[g.id]||''} onChangeText={v=>setStepDraft(d=>({...d,[g.id]:v}))} placeholder="New step" style={{flex:1}}/><Button onPress={()=>addStep(g)}>Add</Button></View><Button variant="soft" onPress={()=>finishGoal(g)}>{g.done?'Reopen goal':'Finish goal'}</Button><Button variant="outline" style={{marginTop:8}} onPress={()=>Alert.alert('Delete goal?',g.title,[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>patch({goals:data.goals.filter(x=>x.id!==g.id),main:data.main===g.id?null:data.main})}])}>Delete goal</Button></>}</Card>)}</>}
+ {tab==='Ranks'&&<><H>🏆 Ranks</H><Card style={{alignItems:'center',backgroundColor:C.accent}}><Text style={{fontSize:65}}>{tiers[rank][2]}</Text><Text style={styles.whiteTitle}>{tiers[rank][1]}</Text><Text style={{color:'#fff',fontSize:30,fontWeight:'900',marginVertical:10}}>{data.points} pts</Text><Text style={{color:'#fff'}}>{next?`${next[0]-data.points} points to ${next[1]}`:'Top rank reached!'}</Text></Card><Card><Text style={[styles.whiteTitle,{color:C.text}]}>How points work</Text><P>+10 for a lock-in (up to 3 per day)</P><P>+5 for a completed goal step</P><P>+50 for finishing a goal</P></Card>{tiers.map(t=><Card key={t[1]} style={{padding:12}}><Text style={{color:C.text,fontWeight:'700'}}>{t[2]}  {t[1]} · {t[0]} pts</Text></Card>)}<Button variant="soft" onPress={()=>Share.share({message:`I'm on a ${streak(allDays)}-day streak in Lock In!`})}>Share my streak</Button></>}
+ {tab==='Store'&&<><H>🛍 Store</H><Card><Text style={{fontSize:45,textAlign:'center'}}>❄️</Text><Text style={[styles.whiteTitle,{color:C.text,textAlign:'center'}]}>Streak freezes</Text><P style={{textAlign:'center'}}>Available: {data.freezes}</P><P>Freezes help protect your streak when you miss a day. Purchases are not enabled in this beta.</P><Button variant="soft" onPress={()=>Alert.alert('Coming soon','Streak-freeze purchasing will be added after testing.')}>Coming soon</Button></Card><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Lock In merch</Text><P>Clothes, accessories, posters, and mugs are coming soon.</P></Card></>}
+ {tab==='Settings'&&<><H>⚙️ Settings</H><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Your profile</Text><P>Your name</P><Input value={data.name} onChangeText={v=>patch({name:v})} placeholder="Enter your name"/><P>Theme</P><Button variant="soft" onPress={()=>patch({theme:data.theme==='dark'?'light':'dark'})}>{data.theme==='dark'?'Switch to light':'Switch to dark'}</Button></Card><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Your lock-in questions</Text>{data.questions.map((q,i)=><View key={i} style={{marginBottom:8}}><P>{i+1}. {q}</P><Button variant="outline" onPress={()=>Alert.alert('Remove question?',q,[{text:'Cancel'},{text:'Remove',onPress:()=>patch({questions:data.questions.filter((_,j)=>j!==i)})}])}>Remove</Button></View>)}<Input value={questionDraft} onChangeText={setQuestionDraft} placeholder="Add a custom question"/><Button onPress={()=>{if(!questionDraft.trim())return;patch({questions:[...data.questions,questionDraft.trim()]});setQuestionDraft('')}}>Add question</Button></Card><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Notifications</Text><P>Background reminders and scheduled timer alerts require further native testing. This beta currently runs the countdown while the app is open.</P></Card><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Your data</Text><P>Your goals and progress are stored locally on this device.</P><Button variant="outline" onPress={()=>Alert.alert('Erase all Lock In data?','This cannot be undone.',[{text:'Cancel'},{text:'Erase',style:'destructive',onPress:()=>setData({...initial})}])}>Erase app data</Button></Card></>}
+ </ScrollView>
+ <View style={[styles.nav,{backgroundColor:C.card,borderTopColor:C.border}]}>{[['Today','🏠'],['Goals','🎯'],['Ranks','🏆'],['Store','🛍'],['Settings','⚙️']].map(([t,emoji])=><Pressable key={t} onPress={()=>setTab(t)} style={[styles.navItem,tab===t&&{backgroundColor:C.soft}]}><Text style={{fontSize:21}}>{emoji}</Text><Text style={{color:tab===t?C.text:C.muted,fontSize:11,fontWeight:'800'}}>{t}</Text></Pressable>)}</View>
+ {gate>=0&&<View style={styles.overlay}><View style={[styles.gate,{backgroundColor:C.card,borderColor:C.border}]}><Text style={[styles.whiteTitle,{color:C.text}]}>🔒 Lock in for your goals</Text><P style={{marginVertical:14}}>Question {gate+1} of 3</P><Text style={{color:C.text,fontSize:21,fontWeight:'800',marginBottom:20}}>{data.questions.length?data.questions[gate%data.questions.length]:'What will you focus on next?'}</Text><Input value={answers[gate]||''} onChangeText={v=>setAnswers(a=>{const n=[...a];n[gate]=v;return n})} placeholder="Write your answer" multiline/><Button style={{marginTop:12}} onPress={()=>gate===2?finishGate():setGate(gate+1)}>{gate===2?'Finish lock-in':'Next question'}</Button><Button variant="outline" style={{marginTop:8}} onPress={()=>Alert.alert('Exit lock-in?','You will not earn points.',[{text:'Stay'},{text:'Exit',onPress:()=>setGate(-1)}])}>Exit</Button></View></View>}
+ </KeyboardAvoidingView></SafeAreaView></SafeAreaProvider>
 }
-
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
-});
-const T = Notifications.SchedulableTriggerInputTypes;
-
-// Schedules everything on the phone itself, so it works when the app is closed.
-async function reschedule(d, qs, timerEnd) {
-  const perm = await Notifications.getPermissionsAsync();
-  if (!perm.granted) return;
-  await Notifications.cancelAllScheduledNotificationsAsync();
-  for (const t of d.times.slice(0, 10)) {
-    const q = pick(qs);
-    await Notifications.scheduleNotificationAsync({ content: { title: 'Daily check-in', body: q, data: { q } }, trigger: { type: T.DAILY, hour: t.h, minute: t.m } });
-  }
-  if (d.nudge > 0) {
-    const count = Math.min(50, Math.floor(1440 / d.nudge));
-    for (let i = 1; i <= count; i++) {
-      const secs = i * d.nudge * 60, hr = new Date(Date.now() + secs * 1000).getHours();
-      if (hr < 7 || hr >= 22) continue; // quiet hours: no nudges from 10 PM to 7 AM
-      const q = pick(qs);
-      await Notifications.scheduleNotificationAsync({ content: { title: 'Lock in', body: q, data: { q } }, trigger: { type: T.TIME_INTERVAL, seconds: secs } });
-    }
-  }
-  if (timerEnd > Date.now()) {
-    const q = pick(qs);
-    await Notifications.scheduleNotificationAsync({ content: { title: 'Time is up', body: q, data: { q } }, trigger: { type: T.TIME_INTERVAL, seconds: Math.ceil((timerEnd - Date.now()) / 1000) } });
-  }
-}
-
-function Gate({ qs, goal, onDone }) {
-  const [i, setI] = useState(0), [msg, setMsg] = useState(''), [wait, setWait] = useState(3);
-  const done = i >= qs.length;
-  useEffect(() => {
-    if (!done) return;
-    const t = setInterval(() => setWait((w) => (w <= 1 ? (clearInterval(t), 0) : w - 1)), 1000);
-    return () => clearInterval(t);
-  }, [done]);
-  const answer = (yes) => { setMsg(pick(yes ? YES : NO)); setTimeout(() => { setMsg(''); setI((x) => x + 1); }, 3000); };
-  return (
-    <Modal animationType="fade" visible>
-      <SafeAreaView style={[s.fill, { backgroundColor: '#2A1FD0', padding: 24, justifyContent: 'center' }]}>
-        <Text style={s.mute2}>{done ? 'Done' : `Question ${i + 1} of ${qs.length}`}</Text>
-        <Text style={s.gateQ}>{done ? 'Lock in for the future.' : qs[i]}</Text>
-        {!!goal && <Text style={s.mute2}>Your goal: {goal}</Text>}
-        {!done && (
-          <View style={{ flexDirection: 'row', gap: 12, marginTop: 28 }}>
-            <Pressable disabled={!!msg} style={[s.big, { backgroundColor: '#fff' }]} onPress={() => answer(true)}><Text style={[s.bigT, { color: '#2A1FD0' }]}>Yes</Text></Pressable>
-            <Pressable disabled={!!msg} style={[s.big, { backgroundColor: 'rgba(255,255,255,.18)' }]} onPress={() => answer(false)}><Text style={s.bigT}>No</Text></Pressable>
-          </View>
-        )}
-        <Text style={[s.mute2, { marginTop: 16, fontWeight: '700', color: '#FFE1B8' }]}>{done ? 'Take a breath for 3 seconds. Then go.' : msg}</Text>
-        {done && (
-          <Pressable disabled={wait > 0} style={[s.big, { backgroundColor: '#fff', opacity: wait > 0 ? 0.5 : 1, marginTop: 20 }]} onPress={onDone}>
-            <Text style={[s.bigT, { color: '#2A1FD0' }]}>{wait > 0 ? `Wait ${wait}s` : 'Back to it'}</Text>
-          </Pressable>
-        )}
-      </SafeAreaView>
-    </Modal>
-  );
-}
-
-export default function App() {
-  const [d, setD] = useState(DEF), [ready, setReady] = useState(false), [tab, setTab] = useState('today');
-  const [gate, setGate] = useState(null), [end, setEnd] = useState(0), [now, setNow] = useState(Date.now());
-  const [sel, setSel] = useState(''), [gIn, setGIn] = useState(''), [sIn, setSIn] = useState(''), [cIn, setCIn] = useState('');
-  const [nh, setNh] = useState(9), [nm, setNm] = useState(0), [nap, setNap] = useState('PM'), [perm, setPerm] = useState(false);
-  const qs = [...QS, ...d.custom], endRef = useRef(0), upd = (p) => setD((x) => ({ ...x, ...p }));
-  endRef.current = end;
-
-  useEffect(() => { AsyncStorage.getItem(KEY).then((r) => { if (r) setD({ ...DEF, ...JSON.parse(r) }); setReady(true); }); Notifications.getPermissionsAsync().then((p) => setPerm(p.granted)); }, []);
-  useEffect(() => { if (ready) AsyncStorage.setItem(KEY, JSON.stringify(d)); }, [d, ready]);
-  useEffect(() => {
-    if (!ready) return;
-    reschedule(d, qs, endRef.current);
-    const sub = AppState.addEventListener('change', (x) => { if (x === 'active') reschedule(d, qs, endRef.current); });
-    return () => sub.remove();
-  }, [ready, perm, JSON.stringify(d.times), d.nudge, d.custom.length]);
-  const openGate = (first) => setGate([...(first ? [first] : []), ...qs.filter((x) => x !== first).sort(() => Math.random() - 0.5)].slice(0, 3));
-  useEffect(() => { const s2 = Notifications.addNotificationResponseReceivedListener((r) => openGate(r.notification.request.content.data?.q)); return () => s2.remove(); }, [d.custom.length]);
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, []);
-  useEffect(() => { if (end && now >= end) { setEnd(0); openGate(pick(qs)); } }, [now]);
-
-  const mainGoal = d.goals.find((g) => g.id === d.main) || d.goals[0];
-  const left = Math.max(0, Math.round((end - now) / 1000)), today = d.log.filter((x) => x === dk()).length;
-  const greet = (() => { const h = new Date().getHours(); return (h < 5 ? 'Late night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + (d.name ? ', ' + d.name : '') + '.'; })();
-  const startTimer = async (sec) => {
-    const e = Date.now() + sec * 1000; setEnd(e); endRef.current = e;
-    if (perm) await reschedule(d, qs, e);
-  };
-  const setGoal = (id, p) => upd({ goals: d.goals.map((g) => (g.id === id ? { ...g, ...p } : g)) });
-  const Btn = ({ t, onPress, style }) => <Pressable onPress={onPress} style={[s.btn, style]}><Text style={s.btnT}>{t}</Text></Pressable>;
-
-  if (!ready) return <View style={s.fill} />;
-  return (
-    <SafeAreaView style={s.fill}>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 110 }}>
-        {tab === 'today' && (<>
-          <Text style={s.h1}>{greet}</Text>
-          <View style={[s.card, { backgroundColor: C.a }]}>
-            <Text style={s.h2}>Scroll timer</Text>
-            <Text style={s.mute2}>Start a timer, put your phone down and stop scrolling. When time is up you answer 3 questions.</Text>
-            <Text style={s.clock}>{end ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '--:--'}</Text>
-            <View style={s.row}>{[[10, '10 min'], [20, '20 min'], [30, '30 min'], [60, '1 hr']].map(([m, l]) => <Btn key={m} t={l} onPress={() => startTimer(m * 60)} style={{ flex: 1, backgroundColor: 'rgba(255,255,255,.2)' }} />)}</View>
-            <Btn t="Test lock-in now" onPress={() => openGate(pick(qs))} style={{ marginTop: 10, backgroundColor: 'rgba(255,255,255,.2)' }} />
-            {!!end && <Btn t="Cancel timer" onPress={() => setEnd(0)} style={{ marginTop: 10, backgroundColor: 'rgba(255,255,255,.2)' }} />}
-          </View>
-          <View style={s.row}>{[[streak(d.log), 'Day streak', 'Days in a row you locked in'], [today, 'Today', 'Lock-ins finished today'], [d.log.length, 'All time', 'Total lock-ins']].map(([n, t, sub]) => (
-            <View key={t} style={[s.card, { flex: 1, marginTop: 12, alignItems: 'center' }]}><Text style={s.big2}>{n}</Text><Text style={s.bold}>{t}</Text><Text style={[s.mute, { textAlign: 'center', fontSize: 11 }]}>{sub}</Text></View>
-          ))}</View>
-          <View style={s.card}>
-            <Text style={s.mute}>Main goal</Text>
-            <Text style={s.h2}>{mainGoal ? mainGoal.title : 'Add a goal in the Goals tab'}</Text>
-            {!!mainGoal && <Text style={s.mute}>{mainGoal.done ? 'Finished!' : 'Next step: ' + (mainGoal.steps.find((x) => !x.done)?.t || 'none yet')}</Text>}
-          </View>
-        </>)}
-
-        {tab === 'goals' && (<>
-          <Text style={s.h1}>Goals</Text>
-          {d.goals.map((g) => (
-            <View key={g.id} style={[s.card, g.id === sel && { borderColor: C.a, borderWidth: 2 }]}>
-              <Pressable onPress={() => setSel(g.id === sel ? '' : g.id)}>
-                <Text style={[s.h2, g.done && { textDecorationLine: 'line-through' }]}>{g.id === d.main ? '⭐ ' : ''}{g.title}</Text>
-                <Text style={s.mute}>{g.done ? 'Finished' : `${g.steps.filter((x) => x.done).length} of ${g.steps.length} steps`}</Text>
-              </Pressable>
-              {g.id === sel && (<View style={{ marginTop: 10 }}>
-                {g.steps.map((st, i) => (
-                  <Pressable key={i} onPress={() => setGoal(g.id, { steps: g.steps.map((x, j) => (j === i ? { ...x, done: !x.done } : x)) })}>
-                    <Text style={[s.ink, { paddingVertical: 8 }, st.done && { textDecorationLine: 'line-through', color: C.mute }]}>{st.done ? '☑ ' : '☐ '}{st.t}</Text>
-                  </Pressable>
-                ))}
-                <TextInput style={s.input} placeholder="Add a step" placeholderTextColor={C.mute} value={sIn} onChangeText={setSIn}
-                  onSubmitEditing={() => { if (sIn.trim()) { setGoal(g.id, { steps: [...g.steps, { t: sIn.trim(), done: false }] }); setSIn(''); } }} />
-                <View style={[s.row, { marginTop: 10 }]}>
-                  <Btn t={g.done ? 'Reopen' : '✓ Finish goal'} onPress={() => setGoal(g.id, { done: !g.done })} style={{ flex: 1 }} />
-                  <Btn t="Make main" onPress={() => upd({ main: g.id })} style={{ flex: 1, backgroundColor: C.card }} />
-                  <Btn t="Delete" onPress={() => upd({ goals: d.goals.filter((x) => x.id !== g.id) })} style={{ flex: 1, backgroundColor: C.card }} />
-                </View>
-              </View>)}
-            </View>
-          ))}
-          <View style={s.card}>
-            <TextInput style={s.input} placeholder="New goal, for example: Get into my dream college" placeholderTextColor={C.mute} value={gIn} onChangeText={setGIn} />
-            <Btn t="Add goal" style={{ marginTop: 10 }} onPress={() => { if (gIn.trim() && d.goals.length < 5) { const id = 'g' + Date.now(); upd({ goals: [...d.goals, { id, title: gIn.trim(), done: false, steps: [] }], main: d.main || id }); setGIn(''); } }} />
-            <Text style={[s.mute, { marginTop: 8 }]}>Up to 5 goals at a time.</Text>
-          </View>
-        </>)}
-
-        {tab === 'settings' && (<>
-          <Text style={s.h1}>Settings</Text>
-          <View style={s.card}>
-            <Text style={s.h2}>Notifications</Text>
-            <Text style={s.mute}>{perm ? 'On. Questions arrive even when the app is closed.' : 'Off. Turn them on to get questions as alerts.'}</Text>
-            {!perm && <Btn t="Turn on notifications" style={{ marginTop: 10 }} onPress={async () => { const r = await Notifications.requestPermissionsAsync(); setPerm(r.granted); }} />}
-          </View>
-          <View style={s.card}>
-            <Text style={s.h2}>Your name</Text>
-            <TextInput style={s.input} placeholder="What should we call you?" placeholderTextColor={C.mute} value={d.name} onChangeText={(v) => upd({ name: v })} />
-          </View>
-          <View style={s.card}>
-            <Text style={s.h2}>Daily check-ins</Text>
-            {d.times.map((t, i) => <View key={i} style={[s.row, { justifyContent: 'space-between', marginTop: 8 }]}><Text style={s.ink}>{fmt(t.h, t.m)}</Text><Pressable onPress={() => upd({ times: d.times.filter((_, j) => j !== i) })}><Text style={s.mute}>Remove</Text></Pressable></View>)}
-            <View style={[s.row, { marginTop: 12 }]}>
-              <Btn t={String(nh)} onPress={() => setNh(nh % 12 + 1)} style={{ width: 64 }} />
-              <Btn t={String(nm).padStart(2, '0')} onPress={() => setNm((nm + 5) % 60)} style={{ width: 64 }} />
-              <Btn t={nap} onPress={() => setNap(nap === 'AM' ? 'PM' : 'AM')} style={{ width: 64 }} />
-              <Btn t="Add" onPress={() => upd({ times: [...d.times, { h: (nh % 12) + (nap === 'PM' ? 12 : 0), m: nm }] })} style={{ flex: 1, backgroundColor: C.card }} />
-            </View>
-            <Text style={[s.mute, { marginTop: 6 }]}>Tap the hour, minutes and AM/PM to change them.</Text>
-          </View>
-          <View style={s.card}>
-            <Text style={s.h2}>Doom-scroll nudges</Text>
-            <Text style={s.mute}>A question every so often between 7 AM and 10 PM.</Text>
-            <View style={[s.row, { flexWrap: 'wrap', marginTop: 10 }]}>{[[0, 'Off'], [15, '15 min'], [30, '30 min'], [60, '1 hr'], [120, '2 hr'], [180, '3 hr']].map(([m, l]) => <Btn key={m} t={l} onPress={() => upd({ nudge: m })} style={d.nudge === m ? {} : { backgroundColor: C.card }} />)}</View>
-          </View>
-          <View style={s.card}>
-            <Text style={s.h2}>Write your own question</Text>
-            <TextInput style={s.input} placeholder="Type a yes or no question" placeholderTextColor={C.mute} value={cIn} onChangeText={setCIn} />
-            <Btn t="Add question" style={{ marginTop: 10 }} onPress={() => { if (cIn.trim()) { upd({ custom: [...d.custom, cIn.trim()] }); setCIn(''); } }} />
-            {d.custom.map((q, i) => <Pressable key={i} onPress={() => upd({ custom: d.custom.filter((_, j) => j !== i) })}><Text style={[s.mute, { marginTop: 8 }]}>{q}  (tap to remove)</Text></Pressable>)}
-          </View>
-        </>)}
-      </ScrollView>
-
-      <View style={s.nav}>{[['today', '🏠', 'Today'], ['goals', '🎯', 'Goals'], ['settings', '⚙️', 'Settings']].map(([k, e, l]) => (
-        <Pressable key={k} style={[s.navB, tab === k && { backgroundColor: C.card }]} onPress={() => setTab(k)}><Text style={{ fontSize: 20 }}>{e}</Text><Text style={[s.mute, { fontSize: 12, fontWeight: '700' }, tab === k && { color: C.ink }]}>{l}</Text></Pressable>
-      ))}</View>
-
-      {gate && <Gate qs={gate} goal={mainGoal && !mainGoal.done ? mainGoal.title : ''} onDone={() => { upd({ log: [...d.log, dk()] }); setGate(null); }} />}
-    </SafeAreaView>
-  );
-}
-
-const s = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: C.bg },
-  h1: { color: C.ink, fontSize: 34, fontWeight: '800', marginVertical: 10 },
-  h2: { color: C.ink, fontSize: 20, fontWeight: '700' },
-  card: { backgroundColor: C.card, borderRadius: 24, padding: 18, marginTop: 12 },
-  row: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  mute: { color: C.mute, fontSize: 15 }, mute2: { color: 'rgba(255,255,255,.85)', fontSize: 16, marginTop: 4 },
-  ink: { color: C.ink, fontSize: 16 }, bold: { color: C.ink, fontWeight: '700' },
-  big2: { color: C.ink, fontSize: 30, fontWeight: '800' },
-  clock: { color: '#fff', fontSize: 56, fontWeight: '800', textAlign: 'center', marginVertical: 14 },
-  btn: { backgroundColor: C.a, paddingVertical: 13, paddingHorizontal: 14, borderRadius: 16, alignItems: 'center' },
-  btnT: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  input: { backgroundColor: 'rgba(255,255,255,.08)', color: C.ink, borderRadius: 14, padding: 12, fontSize: 16, marginTop: 10 },
-  nav: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', gap: 6, padding: 10, paddingBottom: 26, backgroundColor: C.bg, borderTopWidth: 1, borderTopColor: '#2b2a4d' },
-  navB: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 16 },
-  gateQ: { color: '#fff', fontSize: 36, fontWeight: '800', marginTop: 10, marginBottom: 14 },
-  big: { flex: 1, paddingVertical: 22, borderRadius: 22, alignItems: 'center' }, bigT: { color: '#fff', fontSize: 21, fontWeight: '800' },
-});
+const styles=StyleSheet.create({header:{paddingHorizontal:20,paddingVertical:12,flexDirection:'row',justifyContent:'space-between',alignItems:'center'},heading:{fontSize:34,fontWeight:'900',marginTop:14,marginBottom:4},body:{fontSize:14,lineHeight:21,marginBottom:5},card:{borderWidth:1,borderRadius:23,padding:17,marginTop:13},whiteTitle:{color:'#fff',fontWeight:'900',fontSize:19},whiteBody:{color:'#fff',fontSize:14,lineHeight:22,marginTop:8},timerCircle:{height:165,width:165,borderRadius:90,borderWidth:12,borderColor:'#ffffff40',alignSelf:'center',marginVertical:22,alignItems:'center',justifyContent:'center'},row:{flexDirection:'row',gap:7,alignItems:'center'},button:{paddingVertical:13,paddingHorizontal:12,borderRadius:15,borderWidth:1,marginVertical:2,justifyContent:'center'},input:{borderWidth:1,borderRadius:13,paddingHorizontal:12,paddingVertical:12,marginVertical:7,fontSize:15,minWidth:60},nav:{flexDirection:'row',borderTopWidth:1,padding:6,paddingBottom:10},navItem:{flex:1,alignItems:'center',paddingVertical:8,borderRadius:15,gap:3},overlay:{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'#05020be9',justifyContent:'center',padding:20},gate:{borderWidth:1,borderRadius:25,padding:22}});
