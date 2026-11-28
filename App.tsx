@@ -1,56 +1,39 @@
-// @ts-nocheck
-import React, {useEffect,useState,useRef} from 'react';
-import {View,Text,ScrollView,Pressable,TextInput,StyleSheet,Alert,StatusBar,KeyboardAvoidingView,Platform,Share,Image,useColorScheme} from 'react-native';
-import {SafeAreaProvider,SafeAreaView} from 'react-native-safe-area-context';
 
-import {getTheme, palettes} from './src/theme';
-import {initial, loadData, saveData} from './src/storage';
-import {LinearGradient} from 'expo-linear-gradient';
-const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
-const tiers=[[0,'Starter','🌱'],[100,'Focused','🎯'],[300,'Committed','🔥'],[700,'Achiever','🏆'],[1500,'Champion','💎'],[3000,'Legend','👑']];
-const streak=(days)=>{const a=new Set(days);let d=new Date();if(!a.has(today()))d.setDate(d.getDate()-1);let n=0;while(a.has(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`)){n++;d.setDate(d.getDate()-1)}return n};
-export default function App(){
- const [data,setData]=useState(initial),[ready,setReady]=useState(false),[tab,setTab]=useState('Today'),[now,setNow]=useState(Date.now()),[end,setEnd]=useState(0),[gate,setGate]=useState(-1),[answers,setAnswers]=useState([]),[goalTitle,setGoalTitle]=useState(''),[goalWhy,setGoalWhy]=useState(''),[stepDraft,setStepDraft]=useState({}),[selected,setSelected]=useState(null),[custom,setCustom]=useState('45'),[customUnit,setCustomUnit]=useState('min'),[questionDraft,setQuestionDraft]=useState('');
- const system=useColorScheme();
- const dark=data.theme==='system'?system==='dark':data.theme==='dark';
- const C=getTheme(dark,data.palette);
- useEffect(()=>{(async()=>{try{const x=await loadData();if(x)setData(x)}catch(e){}setReady(true)})();},[]);
- useEffect(()=>{if(ready)saveData(data).catch(()=>{})},[data,ready]);
- useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),500);return()=>clearInterval(id)},[]);
- useEffect(()=>{if(end&&now>=end){setEnd(0);setGate(0);setAnswers([])}},[end,now]);
- const patch=(p)=>setData(d=>({...d,...p}));
- const goal=data.goals.find(g=>g.id===data.main)||data.goals[0];
- const completedToday=data.log.filter(d=>d===today()).length;
- const allDays=[...data.log,...(data.frozen||[])];
- const rank=tiers.reduce((acc,t,i)=>data.points>=t[0]?i:acc,0),next=tiers[rank+1];
- const start=(mins)=>{setEnd(Date.now()+mins*60000);setTab('Today')};
- const finishGate=()=>{const log=[...data.log,today()];patch({log,points:data.points+(completedToday<3?10:0)});setGate(-1);setAnswers([])};
- const addGoal=()=>{if(!goalTitle.trim())return Alert.alert('Add a goal','Enter a goal title first.');if(data.goals.length>=5)return Alert.alert('Goal limit','This beta supports up to 5 goals.');const g={id:String(Date.now()),title:goalTitle.trim(),why:goalWhy.trim(),steps:[],done:false};patch({goals:[...data.goals,g],main:data.main||g.id});setGoalTitle('');setGoalWhy('')};
- const updateGoal=(id,fn)=>patch({goals:data.goals.map(g=>g.id===id?fn(g):g)});
- const addStep=(g)=>{const t=(stepDraft[g.id]||'').trim();if(!t)return;updateGoal(g.id,x=>({...x,steps:[...x.steps,{id:String(Date.now()),t,done:false}]}));setStepDraft(d=>({...d,[g.id]:''}))};
- const toggleStep=(g,s)=>{const add=!s.done;updateGoal(g.id,x=>({...x,steps:x.steps.map(v=>v.id===s.id?{...v,done:add}:v)}));patch({points:Math.max(0,data.points+(add?5:-5))})};
- const finishGoal=(g)=>{updateGoal(g.id,x=>({...x,done:!x.done}));patch({points:Math.max(0,data.points+(g.done?-50:50))})};
- const Button=({children,onPress,variant='primary',style={}})=><Pressable onPress={onPress} style={[styles.button,{backgroundColor:variant==='primary'?C.accent:variant==='soft'?C.soft:C.card,borderColor:C.border},style]}><Text style={{color:variant==='outline'?C.text:'#fff',fontWeight:'800',textAlign:'center'}}>{children}</Text></Pressable>;
- const Card=({children,style={}})=><View style={[styles.card,{backgroundColor:C.card,borderColor:C.border},style]}>{children}</View>;
- const H=({children})=><Text style={[styles.heading,{color:C.text}]}>{children}</Text>;
- const P=({children,style={}})=><Text style={[styles.body,{color:C.muted},style]}>{children}</Text>;
- const Input=({value,onChangeText,placeholder,multiline=false,style={}})=><TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={C.muted} multiline={multiline} style={[styles.input,{backgroundColor:C.bg,color:C.text,borderColor:C.border},style]}/>;
- const greet=()=>{const h=new Date().getHours();return `${h<12?'Good morning':h<17?'Good afternoon':'Good evening'}${data.name?', '+data.name:''}.`};
- if(!ready)return <View style={{flex:1,backgroundColor:C.bg}}/>;
- return <SafeAreaProvider><SafeAreaView style={{flex:1,backgroundColor:C.bg}}><StatusBar barStyle={dark?'light-content':'dark-content'}/>
- <LinearGradient pointerEvents="none" colors={[C.glow,C.bg,C.glow2]} style={StyleSheet.absoluteFillObject}/><KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined} keyboardVerticalOffset={0}>
- <View style={styles.header}><View style={{flexDirection:"row",alignItems:"center",gap:10}}><Image source={require("./assets/lockin-logo.png")} style={{width:34,height:34,borderRadius:8}}/><Text style={{color:C.text,fontWeight:"800",fontSize:16}}>Lock In</Text></View><Pressable onPress={()=>patch({theme:dark?'light':'dark'})}><Text style={{color:C.text,fontSize:23}}>{dark?'☾':'☀'}</Text></Pressable></View>
- <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:18,paddingBottom:28}}>
- {tab==='Today'&&<><H>{greet()}</H><P>{new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</P>
- <Card style={{backgroundColor:C.accent,marginTop:16,borderWidth:0}}><Text style={styles.whiteTitle}>⏱ Scroll timer</Text><Text style={styles.whiteBody}>Start a timer, put your phone down and stop scrolling. When time is up, answer three questions before going back.</Text><Text style={[styles.whiteBody,{fontWeight:'800',marginTop:14}]}>Goal: {goal?.title||'Set your first goal'}</Text><View style={styles.timerCircle}><Text style={{color:'#fff',fontSize:32,fontWeight:'900'}}>{end?`${Math.floor(Math.max(0,end-now)/60000)}:${String(Math.floor(Math.max(0,end-now)/1000)%60).padStart(2,'0')}`:'--:--'}</Text><Text style={{color:'#fff'}}> {end?'Time remaining':'pick a time'}</Text></View><View style={styles.row}>{[10,20,30,60].map(m=><Button key={m} variant="soft" style={{flex:1,paddingHorizontal:2}} onPress={()=>start(m)}>{m===60?'1 hr':`${m} min`}</Button>)}</View><View style={[styles.row,{marginTop:9}]}><Input value={custom} onChangeText={setCustom} placeholder="45" style={{flex:1,backgroundColor:'#ffffff22',color:'#fff',borderColor:'#ffffff44'}}/><Button variant="soft" onPress={()=>setCustomUnit(customUnit==='min'?'hr':'min')}>{customUnit}</Button><Button variant="soft" onPress={()=>start(Math.max(1,Math.min(1440,Number(custom)||1))*(customUnit==='hr'?60:1))}>Start</Button></View><Button variant="soft" style={{marginTop:10}} onPress={()=>{setEnd(0);setGate(0);setAnswers([])}}>Test lock-in now</Button>{!!end&&<Button variant="soft" style={{marginTop:8}} onPress={()=>setEnd(0)}>Cancel timer</Button>}</Card>
- <View style={styles.row}>{[[streak(allDays),'Day streak'],[completedToday,'Today'],[data.log.length,'All time']].map(([v,l])=><Card key={l} style={{flex:1,alignItems:'center',padding:12}}><Text style={{color:C.text,fontWeight:'900',fontSize:26}}>{v}</Text><P style={{fontSize:12,textAlign:'center'}}>{l}</P></Card>)}</View><Card><Text style={[styles.whiteTitle,{color:C.text}]}>🎯 Main goal</Text><Text style={{color:C.text,fontWeight:'700',fontSize:19,marginVertical:8}}>{goal?.title||'Add a goal to get started'}</Text><P>{goal?.why||'Your reason to stay focused will appear here.'}</P><Button style={{marginTop:12}} onPress={()=>setTab('Goals')}>Open goals</Button></Card></>}
- {tab==='Goals'&&<><H>🎯 Your goals</H><P>Break big goals into smaller steps.</P><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Create a goal</Text><Input value={goalTitle} onChangeText={setGoalTitle} placeholder="What do you want to achieve?"/><Input value={goalWhy} onChangeText={setGoalWhy} placeholder="Why does this matter?" multiline/><Button onPress={addGoal}>Add goal</Button></Card>{data.goals.map(g=><Card key={g.id}><Pressable onPress={()=>setSelected(selected===g.id?null:g.id)}><Text style={[styles.whiteTitle,{color:C.text}]}>{g.id===data.main?'⭐ ':''}{g.title} {g.done?'✓':''}</Text><P>{g.why}</P><P>{g.steps.filter(s=>s.done).length}/{g.steps.length} steps complete · Tap to {selected===g.id?'close':'expand'}</P></Pressable>{selected===g.id&&<><Button variant="soft" style={{marginTop:10}} onPress={()=>patch({main:g.id})}>Make main goal</Button>{g.steps.map(s=><Pressable key={s.id} onPress={()=>toggleStep(g,s)} style={{paddingVertical:11}}><Text style={{color:C.text,fontSize:16}}>{s.done?'☑':'☐'}  {s.t}</Text></Pressable>)}<View style={styles.row}><Input value={stepDraft[g.id]||''} onChangeText={v=>setStepDraft(d=>({...d,[g.id]:v}))} placeholder="New step" style={{flex:1}}/><Button onPress={()=>addStep(g)}>Add</Button></View><Button variant="soft" onPress={()=>finishGoal(g)}>{g.done?'Reopen goal':'Finish goal'}</Button><Button variant="outline" style={{marginTop:8}} onPress={()=>Alert.alert('Delete goal?',g.title,[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>patch({goals:data.goals.filter(x=>x.id!==g.id),main:data.main===g.id?null:data.main})}])}>Delete goal</Button></>}</Card>)}</>}
- {tab==='Ranks'&&<><H>🏆 Ranks</H><Card style={{alignItems:'center',backgroundColor:C.accent}}><Text style={{fontSize:65}}>{tiers[rank][2]}</Text><Text style={styles.whiteTitle}>{tiers[rank][1]}</Text><Text style={{color:'#fff',fontSize:30,fontWeight:'900',marginVertical:10}}>{data.points} pts</Text><Text style={{color:'#fff'}}>{next?`${next[0]-data.points} points to ${next[1]}`:'Top rank reached!'}</Text></Card><Card><Text style={[styles.whiteTitle,{color:C.text}]}>How points work</Text><P>+10 for a lock-in (up to 3 per day)</P><P>+5 for a completed goal step</P><P>+50 for finishing a goal</P></Card>{tiers.map(t=><Card key={t[1]} style={{padding:12}}><Text style={{color:C.text,fontWeight:'700'}}>{t[2]}  {t[1]} · {t[0]} pts</Text></Card>)}<Button variant="soft" onPress={()=>Share.share({message:`I'm on a ${streak(allDays)}-day streak in Lock In!`})}>Share my streak</Button></>}
- {tab==='Store'&&<><H>🛍 Store</H><Card><Text style={{fontSize:45,textAlign:'center'}}>❄️</Text><Text style={[styles.whiteTitle,{color:C.text,textAlign:'center'}]}>Streak freezes</Text><P style={{textAlign:'center'}}>Available: {data.freezes}</P><P>Freezes help protect your streak when you miss a day. Purchases are not enabled in this beta.</P><Button variant="soft" onPress={()=>Alert.alert('Coming soon','Streak-freeze purchasing will be added after testing.')}>Coming soon</Button></Card><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Lock In merch</Text><P>Clothes, accessories, posters, and mugs are coming soon.</P></Card></>}
- {tab==='Settings'&&<><H>⚙️ Settings</H><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Your profile</Text><P>Your name</P><Input value={data.name} onChangeText={v=>patch({name:v})} placeholder="Enter your name"/><P>Theme</P><View style={styles.row}>{['system','light','dark'].map(t=><Button key={t} variant={data.theme===t?'primary':'outline'} onPress={()=>patch({theme:t})}>{t}</Button>)}</View><P>Color palette</P><View style={styles.row}>{Object.keys(palettes).map(p=><Button key={p} variant={data.palette===p?'primary':'outline'} onPress={()=>patch({palette:p})}>{p}</Button>)}</View></Card><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Your lock-in questions</Text>{data.questions.map((q,i)=><View key={i} style={{marginBottom:8}}><P>{i+1}. {q}</P><Button variant="outline" onPress={()=>Alert.alert('Remove question?',q,[{text:'Cancel'},{text:'Remove',onPress:()=>patch({questions:data.questions.filter((_,j)=>j!==i)})}])}>Remove</Button></View>)}<Input value={questionDraft} onChangeText={setQuestionDraft} placeholder="Add a custom question"/><Button onPress={()=>{if(!questionDraft.trim())return;patch({questions:[...data.questions,questionDraft.trim()]});setQuestionDraft('')}}>Add question</Button></Card><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Notifications</Text><P>Background reminders and scheduled timer alerts require further native testing. This beta currently runs the countdown while the app is open.</P></Card><Card><Text style={[styles.whiteTitle,{color:C.text}]}>Your data</Text><P>Your goals and progress are stored locally on this device.</P><Button variant="outline" onPress={()=>Alert.alert('Erase all Lock In data?','This cannot be undone.',[{text:'Cancel'},{text:'Erase',style:'destructive',onPress:()=>setData({...initial})}])}>Erase app data</Button></Card></>}
- </ScrollView>
- <View style={[styles.nav,{backgroundColor:C.card,borderTopColor:C.border}]}>{[['Today','🏠'],['Goals','🎯'],['Ranks','🏆'],['Store','🛍'],['Settings','⚙️']].map(([t,emoji])=><Pressable key={t} onPress={()=>setTab(t)} style={[styles.navItem,tab===t&&{backgroundColor:C.soft}]}><Text style={{fontSize:21}}>{emoji}</Text><Text style={{color:tab===t?C.text:C.muted,fontSize:11,fontWeight:'800'}}>{t}</Text></Pressable>)}</View>
- {gate>=0&&<View style={styles.overlay}><View style={[styles.gate,{backgroundColor:C.card,borderColor:C.border}]}><Text style={[styles.whiteTitle,{color:C.text}]}>🔒 Lock in for your goals</Text><P style={{marginVertical:14}}>Question {gate+1} of 3</P><Text style={{color:C.text,fontSize:21,fontWeight:'800',marginBottom:20}}>{data.questions.length?data.questions[gate%data.questions.length]:'What will you focus on next?'}</Text><Input value={answers[gate]||''} onChangeText={v=>setAnswers(a=>{const n=[...a];n[gate]=v;return n})} placeholder="Write your answer" multiline/><Button style={{marginTop:12}} onPress={()=>gate===2?finishGate():setGate(gate+1)}>{gate===2?'Finish lock-in':'Next question'}</Button><Button variant="outline" style={{marginTop:8}} onPress={()=>Alert.alert('Exit lock-in?','You will not earn points.',[{text:'Stay'},{text:'Exit',onPress:()=>setGate(-1)}])}>Exit</Button></View></View>}
- </KeyboardAvoidingView></SafeAreaView></SafeAreaProvider>
+import React from 'react';
+import { StyleSheet, StatusBar } from 'react-native';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+} from 'react-native-safe-area-context';
+import { WebView } from 'react-native-webview';
+import lockinHTML from './web/lockin';
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" />
+        <WebView
+          source={{ html: lockinHTML }}
+          style={styles.webview}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          originWhitelist={['*']}
+          bounces={false}
+          showsVerticalScrollIndicator={false}
+        />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
 }
-const styles=StyleSheet.create({header:{paddingHorizontal:20,paddingVertical:12,flexDirection:'row',justifyContent:'space-between',alignItems:'center'},heading:{fontSize:40,fontWeight:'900',marginTop:14,marginBottom:4},body:{fontSize:14,lineHeight:21,marginBottom:5},card:{borderWidth:1,borderRadius:28,padding:20,marginTop:13},whiteTitle:{color:'#fff',fontWeight:'900',fontSize:19},whiteBody:{color:'#fff',fontSize:14,lineHeight:22,marginTop:8},timerCircle:{height:165,width:165,borderRadius:90,borderWidth:12,borderColor:'#ffffff40',alignSelf:'center',marginVertical:22,alignItems:'center',justifyContent:'center'},row:{flexDirection:'row',gap:7,alignItems:'center'},button:{paddingVertical:13,paddingHorizontal:12,borderRadius:15,borderWidth:1,marginVertical:2,justifyContent:'center'},input:{borderWidth:1,borderRadius:13,paddingHorizontal:12,paddingVertical:12,marginVertical:7,fontSize:15,minWidth:60},nav:{flexDirection:'row',borderTopWidth:1,padding:6,paddingBottom:10},navItem:{flex:1,alignItems:'center',paddingVertical:8,borderRadius:15,gap:3},overlay:{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'#05020be9',justifyContent:'center',padding:20},gate:{borderWidth:1,borderRadius:25,padding:22}});
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0B0B18',
+  },
+  webview: {
+    flex: 1,
+    backgroundColor: '#0B0B18',
+  },
+});
